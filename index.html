@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="ja" translate="no">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="google" content="notranslate">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>日本全国 公園マップ | Park Explorer Japan</title>
+  <meta name="description" content="日本全国の公園・庭園・自然公園・国立公園をインタラクティブな地図上で検索・閲覧できるWebアプリケーション。">
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Noto+Sans+JP:wght@300;400;500;600;700&display=swap"
+    rel="stylesheet">
+
+  <!-- Leaflet.js CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+
+  <!-- Leaflet MarkerCluster CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
+
+  <!-- スタイルシート -->
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+  <!-- ===== ヘッダー ===== -->
+  <header id="app-header">
+    <div class="header-left">
+      <div class="logo">
+        <span class="logo-icon" aria-hidden="true">🌿</span>
+        <h1>Park Explorer</h1>
+      </div>
+      <span class="header-subtitle">日本全国の公園を探索</span>
+    </div>
+    <div class="header-right">
+      <div class="park-count-badge" id="park-count-badge">
+        <span class="badge-pulse"></span>
+        <span class="badge-text"><span id="park-count">0</span> 件の公園</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===== 検索パネル ===== -->
+  <aside id="search-panel" class="glass-panel">
+    <!-- 検索ボックス -->
+    <div class="search-box" id="search-box">
+      <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="8" />
+        <line x1="21" y1="21" x2="16.65" y2="16.65" />
+      </svg>
+      <input type="text" id="search-input" placeholder="都道府県・市区町村・公園名で検索..." autocomplete="off" aria-label="公園を検索">
+      <button id="search-clear-btn" class="search-clear-btn" aria-label="検索をクリア">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"
+          stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18" />
+          <line x1="6" y1="6" x2="18" y2="18" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- フィルターチップ -->
+    <div class="filter-chips" id="filter-chips" role="group" aria-label="カテゴリフィルター">
+      <button class="chip active" data-filter="all" id="chip-all">
+        <span class="chip-icon" aria-hidden="true">📍</span><span class="chip-label">すべて</span>
+      </button>
+      <button class="chip" data-filter="park" id="chip-park">
+        <span class="chip-icon" aria-hidden="true">🌳</span><span class="chip-label">公園</span>
+      </button>
+      <button class="chip" data-filter="garden" id="chip-garden">
+        <span class="chip-icon" aria-hidden="true">🌸</span><span class="chip-label">庭園</span>
+      </button>
+      <button class="chip" data-filter="nature_reserve" id="chip-nature_reserve">
+        <span class="chip-icon" aria-hidden="true">🏔️</span><span class="chip-label">自然公園</span>
+      </button>
+      <button class="chip" data-filter="national_park" id="chip-national_park">
+        <span class="chip-icon" aria-hidden="true">🏞️</span><span class="chip-label">国立公園</span>
+      </button>
+    </div>
+
+    <!-- 検索結果リスト -->
+    <div class="search-results-wrapper" id="search-results-wrapper">
+      <ul class="search-results" id="search-results"></ul>
+      <div class="search-empty" id="search-empty">
+        <span class="empty-icon" aria-hidden="true">🔍</span>
+        <p>検索結果がありません</p>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ===== 地図コンテナ ===== -->
+  <main id="map-container">
+    <div id="map"></div>
+  </main>
+
+  <!-- ===== 現在地ボタン ===== -->
+  <button id="locate-btn" class="fab-button" title="現在地を表示" aria-label="現在地を表示">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+      stroke-linejoin="round">
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
+    </svg>
+  </button>
+
+  <!-- ===== ローディングオーバーレイ ===== -->
+  <div id="loading-overlay">
+    <div class="loader-content glass-panel">
+      <div class="spinner">
+        <div class="spinner-ring ring-1"></div>
+        <div class="spinner-ring ring-2"></div>
+        <div class="spinner-ring ring-3"></div>
+        <span class="spinner-leaf" aria-hidden="true">🌿</span>
+      </div>
+      <p class="loader-text" id="loader-text">公園データを読み込み中...</p>
+      <div class="progress-bar">
+        <div class="progress-fill" id="progress-fill"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 詳細パネル ===== -->
+  <div id="detail-panel" class="glass-panel detail-panel" aria-hidden="true">
+    <button class="detail-close" id="detail-close" aria-label="パネルを閉じる">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"
+        stroke-linejoin="round">
+        <line x1="18" y1="6" x2="6" y2="18" />
+        <line x1="6" y1="6" x2="18" y2="18" />
+      </svg>
+    </button>
+
+    <div class="detail-header">
+      <span class="detail-category-badge" id="detail-category"></span>
+      <h2 class="detail-name" id="detail-name"></h2>
+    </div>
+
+    <div class="detail-body" id="detail-body">
+      <!-- 住所 -->
+      <div class="detail-info-row" id="detail-address-row">
+        <svg class="detail-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+          <circle cx="12" cy="10" r="3" />
+        </svg>
+        <span class="detail-info-text" id="detail-address"></span>
+      </div>
+      <!-- 面積 -->
+      <div class="detail-info-row" id="detail-area-row">
+        <svg class="detail-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+        </svg>
+        <span class="detail-info-text" id="detail-area"></span>
+      </div>
+      <!-- 営業時間 -->
+      <div class="detail-info-row" id="detail-hours-row">
+        <svg class="detail-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10" />
+          <polyline points="12 6 12 12 16 14" />
+        </svg>
+        <span class="detail-info-text" id="detail-hours"></span>
+      </div>
+      <!-- Webサイト -->
+      <div class="detail-info-row" id="detail-website-row">
+        <svg class="detail-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10" />
+          <line x1="2" y1="12" x2="22" y2="12" />
+          <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+        </svg>
+        <a class="detail-link" id="detail-website" href="#" target="_blank" rel="noopener noreferrer"></a>
+      </div>
+
+      <!-- 説明 -->
+      <p class="detail-description" id="detail-description"></p>
+    </div>
+
+    <div class="detail-actions">
+      <button class="btn btn-primary" id="detail-directions-btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+          stroke-linejoin="round" width="16" height="16">
+          <polygon points="3 11 22 2 13 21 11 13 3 11" />
+        </svg>
+        ルート案内
+      </button>
+      <button class="btn btn-ghost" id="detail-share-btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+          stroke-linejoin="round" width="16" height="16">
+          <circle cx="18" cy="5" r="3" />
+          <circle cx="6" cy="12" r="3" />
+          <circle cx="18" cy="19" r="3" />
+          <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+          <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+        </svg>
+        共有
+      </button>
+    </div>
+  </div>
+
+  <!-- ===== トースト通知 ===== -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- ===== Leaflet.js ===== -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <!-- Leaflet MarkerCluster JS -->
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+
+  <!-- アプリケーション JavaScript -->
+  <script src="src/parkService.js" class="notranslate" translate="no"></script>
+  <script src="src/map.js" class="notranslate" translate="no"></script>
+  <script src="src/search.js" class="notranslate" translate="no"></script>
+  <script src="src/ui.js" class="notranslate" translate="no"></script>
+  <script src="src/main.js" class="notranslate" translate="no"></script>
+</body>
+
+</html>
