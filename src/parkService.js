@@ -143,7 +143,21 @@ const ParkService = (() => {
       seen.add(key);
 
       const tags = el.tags || {};
-      const name = tags.name || tags['name:ja'] || tags['name:en'] || '名称不明';
+      
+      // 名称の推測ロジックを強化（なるべく「名称不明」を避ける）
+      let name = tags.name || tags['name:ja'] || tags['official_name'] || tags['alt_name'] || tags['loc_name'] || tags['name:en'] || tags['short_name'];
+      
+      if (!name) {
+          // 名前タグがない場合は、住所情報から推測する
+          const addr = tags['addr:full'] || tags['addr:city'] || tags['addr:suburb'] || tags['addr:neighbourhood'];
+          if (addr) {
+              name = `${addr}付近の公園`;
+          } else if (tags.operator) {
+              name = `${tags.operator}管轄の公園`;
+          } else {
+              name = '名称不明の公園';
+          }
+      }
 
       // カテゴリ判別（新HTMLのdata-filter値に対応）
       let category = 'park';

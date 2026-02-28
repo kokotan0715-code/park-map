@@ -170,6 +170,17 @@ const UI = (() => {
             );
         };
 
+        // Googleマップで見るボタン
+        document.getElementById('detail-googlemaps-btn').onclick = () => {
+            // "名称不明" などのプレースホルダーが含まれる場合は座標で検索、それ以外は名前+座標で正確に検索
+            const isUnknown = park.name.includes('名称不明') || park.name.includes('付近の') || park.name.includes('管轄の');
+            const query = isUnknown ? `${park.lat},${park.lon}` : `${park.name} ${park.lat},${park.lon}`;
+            window.open(
+                `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`,
+                '_blank'
+            );
+        };
+
         // 共有ボタン
         document.getElementById('detail-share-btn').onclick = () => {
             const url = `https://www.google.com/maps/@${park.lat},${park.lon},15z`;

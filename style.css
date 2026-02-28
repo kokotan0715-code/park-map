@@ -731,17 +731,18 @@ body {
 
 .park-popup .popup-actions {
   display: flex;
-  gap: var(--sp-2);
+  gap: var(--sp-1);
   margin-top: var(--sp-3);
 }
 
-.park-popup .popup-actions a {
+.park-popup .popup-actions a,
+.park-popup .popup-actions button {
   flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 7px 12px;
+  gap: 3px;
+  padding: 6px 8px;
   background: rgba(22, 32, 53, 0.7);
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-sm);
