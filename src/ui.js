@@ -61,6 +61,16 @@ const UI = (() => {
         if (el) el.textContent = text;
     }
 
+    /**
+     * ズームレベルに応じた取得状況テキストを表示
+     */
+    function showZoomHint(currentZoom, minZoom) {
+        const diff = minZoom - currentZoom;
+        if (diff > 0) {
+            showToast(`あと ${diff} 段階ズームインすると公園データが表示されます 🔍`, 'info');
+        }
+    }
+
     /* ========== 公園件数バッジ ========== */
 
     /**
@@ -252,6 +262,7 @@ const UI = (() => {
         showLoading,
         setProgress,
         setLoadingText,
+        showZoomHint,
         updateParkCount,
         showDetail,
         hideDetail,

@@ -1,6 +1,10 @@
 /**
  * ParkService - Overpass API を使って日本全国の公園データを取得する
  * カテゴリ: park(公園), garden(庭園), nature(自然公園), national(国立公園)
+ *
+ * 遅延読み込み・キャッシュシステム搭載:
+ * - タイルベースのキャッシュで取得済みエリアの再リクエストを防止
+ * - ズームレベルに応じた取得件数の動的制限
  */
 const ParkService = (() => {
   // 複数のOverpassエンドポイント（フォールバック用）
@@ -19,10 +23,43 @@ const ParkService = (() => {
     national_park:{ label: '国立公園', icon: '🏞️', color: 'var(--cat-national)' },
   };
 
+  // ===== キャッシュシステム =====
+  // キーは「カテゴリ:丸められたバウンディングボックス」、値は公園データ配列
+  const cache = new Map();
+  // 全カテゴリ合算のキャッシュ（重複排除済み）
+  let allParksCache = new Map(); // id → park object
+
+  /**
+   * バウンディングボックスをグリッドキーに変換（キャッシュに使用）
+   * ズームレベルに応じた精度でバウンディングボックスを丸める
+   */
+  function boundsToGridKey(bounds, zoom) {
+    // ズームレベルに応じたグリッド精度（低ズーム=粗い、高ズーム=細かい）
+    const precision = zoom >= 16 ? 3 : zoom >= 14 ? 2 : 1;
+    const s = bounds.getSouth().toFixed(precision);
+    const w = bounds.getWest().toFixed(precision);
+    const n = bounds.getNorth().toFixed(precision);
+    const e = bounds.getEast().toFixed(precision);
+    return `${s},${w},${n},${e}`;
+  }
+
+  /**
+   * ズームレベルに応じた取得件数上限を返す
+   */
+  function getMaxResults(zoom) {
+    if (zoom >= 16) return 500;
+    if (zoom >= 14) return 300;
+    if (zoom >= 13) return 200;
+    return 100; // ズーム12
+  }
+
   /**
    * Overpassクエリで使うフィルター条件を組み立てる
+   * @param {string} bbox - バウンディングボックス文字列
+   * @param {string} category - カテゴリ
+   * @param {number} maxResults - 最大取得件数
    */
-  function buildQuery(bbox, category) {
+  function buildQuery(bbox, category, maxResults) {
     const parts = [];
 
     // カテゴリ別のタグフィルター
@@ -48,28 +85,72 @@ const ParkService = (() => {
     }
 
     return `
-      [out:json][timeout:30];
+      [out:json][timeout:25];
       (
         ${parts.join('\n        ')}
       );
-      out center 300;
+      out center ${maxResults};
     `;
+  }
+
+  /**
+   * キャッシュを考慮して公園データを取得する
+   * キャッシュにヒットすればAPIリクエストをスキップ
+   *
+   * @param {L.LatLngBounds} bounds - 地図の表示範囲
+   * @param {string} category - フィルターカテゴリ
+   * @param {number} zoom - 現在のズームレベル
+   * @param {function} onProgress - 進捗コールバック(0-100)
+   * @returns {Promise<{parks: Array, fromCache: boolean}>}
+   */
+  async function fetchParksIfNeeded(bounds, category = 'all', zoom = 14, onProgress) {
+    const gridKey = boundsToGridKey(bounds, zoom);
+    const cacheKey = `${category}:${gridKey}`;
+
+    // キャッシュヒット判定
+    if (cache.has(cacheKey)) {
+      console.log(`📦 キャッシュヒット [${cacheKey}] → ${cache.get(cacheKey).length}件`);
+      if (onProgress) onProgress(100);
+      return { parks: cache.get(cacheKey), fromCache: true };
+    }
+
+    // キャッシュミス → APIから取得
+    const parks = await fetchParks(bounds, category, zoom, onProgress);
+
+    // キャッシュに保存
+    cache.set(cacheKey, parks);
+
+    // 全体キャッシュにもマージ（重複排除用）
+    for (const park of parks) {
+      allParksCache.set(park.id, park);
+    }
+
+    // キャッシュサイズが大きくなりすぎたら古いエントリを削除
+    if (cache.size > 50) {
+      const firstKey = cache.keys().next().value;
+      cache.delete(firstKey);
+      console.log(`🧹 キャッシュ整理: ${firstKey} を削除`);
+    }
+
+    return { parks, fromCache: false };
   }
 
   /**
    * 指定したバウンディングボックス内の公園を取得
    * @param {L.LatLngBounds} bounds - 地図の表示範囲
-   * @param {string} category - フィルターカテゴリ（all|park|garden|nature|national）
+   * @param {string} category - フィルターカテゴリ（all|park|garden|nature_reserve|national_park）
+   * @param {number} zoom - 現在のズームレベル
    * @param {function} onProgress - 進捗コールバック(0-100)
    * @returns {Promise<Array>} 公園オブジェクトの配列
    */
-  async function fetchParks(bounds, category = 'all', onProgress) {
+  async function fetchParks(bounds, category = 'all', zoom = 14, onProgress) {
     const bbox = [
       bounds.getSouth(), bounds.getWest(),
       bounds.getNorth(), bounds.getEast(),
     ].join(',');
 
-    const query = buildQuery(bbox, category);
+    const maxResults = getMaxResults(zoom);
+    const query = buildQuery(bbox, category, maxResults);
     if (onProgress) onProgress(10);
 
     let lastError = null;
@@ -82,7 +163,7 @@ const ParkService = (() => {
         if (onProgress) onProgress(20 + attempt * 15);
 
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 20000);
+        const timeoutId = setTimeout(() => controller.abort(), 15000); // タイムアウトを20s→15sに短縮
 
         const response = await fetch(endpoint, {
           method: 'POST',
@@ -105,7 +186,7 @@ const ParkService = (() => {
         const parks = parseElements(data.elements || []);
 
         if (onProgress) onProgress(100);
-        console.log(`✅ Overpass取得成功 [${endpoint}] → ${parks.length}件`);
+        console.log(`✅ Overpass取得成功 [${endpoint}] → ${parks.length}件 (上限:${maxResults}, zoom:${zoom})`);
         return parks;
 
       } catch (err) {
@@ -193,5 +274,14 @@ const ParkService = (() => {
     return CATEGORY_MAP[cat] || CATEGORY_MAP.park;
   }
 
-  return { fetchParks, getCategoryInfo, CATEGORY_MAP };
+  /**
+   * カテゴリ変更時にキャッシュをクリア（カテゴリフィルター切り替え対応）
+   */
+  function clearCache() {
+    cache.clear();
+    allParksCache.clear();
+    console.log('🗑️ キャッシュをクリアしました');
+  }
+
+  return { fetchParks, fetchParksIfNeeded, getCategoryInfo, CATEGORY_MAP, clearCache, getMaxResults };
 })();

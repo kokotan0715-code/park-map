@@ -1,5 +1,6 @@
 /**
  * MapManager - Leaflet地図とマーカーの管理
+ * 遅延読み込み対応: ズーム12以上でデータ取得、キャッシュ連動
  */
 const MapManager = (() => {
     let map = null;
@@ -12,7 +13,7 @@ const MapManager = (() => {
     // 日本の初期表示
     const JAPAN_CENTER = [38.0, 137.0];
     const INITIAL_ZOOM = 5;
-    const MIN_FETCH_ZOOM = 10; // この倍率以上でデータ取得
+    const MIN_FETCH_ZOOM = 12; // ズーム12以上でデータ取得（10→12に引き上げ）
 
     /**
      * 地図を初期化してDOM#mapに描画
@@ -53,47 +54,64 @@ const MapManager = (() => {
             fetchTimeout = setTimeout(() => {
                 if (map.getZoom() >= MIN_FETCH_ZOOM) {
                     loadParks();
+                } else {
+                    // ズーム不足時はマーカーをクリアしてガイダンス表示
+                    clusterGroup.clearLayers();
+                    currentMarkers = [];
+                    UI.updateParkCount(0);
                 }
-            }, 600);
+            }, 400); // 600ms→400ms（キャッシュにより応答性向上）
         });
 
-        // zoomコントロール位置設定のみ（初期ズームのsetTimeoutは削除）
+        // 初期状態: ズームが足りない場合のガイダンス
         if (map.getZoom() < MIN_FETCH_ZOOM) {
             UI.showLoading(false);
-            UI.showToast('地図をズームして公園を探索しましょう！ 🌳', 'info');
+            UI.showToast('地図をズームインして公園を探索しましょう！ 🌳（ズーム12以上で表示）', 'info');
         } else {
             loadParks();
         }
     }
 
     /**
-     * 公園データを取得してマーカーを配置
+     * 公園データを取得してマーカーを配置（キャッシュ対応）
      */
     async function loadParks(category) {
         if (isLoading) return;
 
-        if (category !== undefined) {
+        // カテゴリ変更時はキャッシュをクリア
+        if (category !== undefined && category !== currentCategory) {
             currentCategory = category;
+            ParkService.clearCache();
         }
 
         if (map.getZoom() < MIN_FETCH_ZOOM) {
-            UI.showToast('ズームインすると公園が表示されます 🔍', 'info');
+            UI.showToast(`ズームインすると公園が表示されます 🔍（現在: ${map.getZoom()} / 必要: ${MIN_FETCH_ZOOM}以上）`, 'info');
             return;
         }
 
         isLoading = true;
-        UI.showLoading(true);
+        const zoom = map.getZoom();
+        const bounds = map.getBounds();
 
+        // まずキャッシュチェック（キャッシュヒット時はローディング表示不要）
         try {
-            const bounds = map.getBounds();
-            const parks = await ParkService.fetchParks(bounds, currentCategory, (pct) => {
+            const result = await ParkService.fetchParksIfNeeded(bounds, currentCategory, zoom, (pct) => {
+                // キャッシュミス時のみローディング表示を発動
+                if (pct <= 10) {
+                    UI.showLoading(true);
+                }
                 UI.setProgress(pct);
             });
 
-            displayParks(parks);
-            UI.updateParkCount(parks.length);
+            displayParks(result.parks);
+            UI.updateParkCount(result.parks.length);
 
-            if (parks.length === 0) {
+            if (result.fromCache) {
+                // キャッシュヒット時は軽い通知
+                console.log(`📦 キャッシュからロード: ${result.parks.length}件`);
+            }
+
+            if (result.parks.length === 0) {
                 UI.showToast('この範囲に公園が見つかりませんでした', 'info');
             }
         } catch (err) {
@@ -215,5 +233,12 @@ const MapManager = (() => {
         return currentMarkers;
     }
 
-    return { init, loadParks, displayParks, flyTo, getMap, getCurrentCategory, getCurrentMarkers };
+    /**
+     * 最小取得ズームレベルを取得
+     */
+    function getMinFetchZoom() {
+        return MIN_FETCH_ZOOM;
+    }
+
+    return { init, loadParks, displayParks, flyTo, getMap, getCurrentCategory, getCurrentMarkers, getMinFetchZoom };
 })();
